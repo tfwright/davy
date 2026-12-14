@@ -112,8 +112,9 @@ defmodule Davy.XML do
   """
   @spec multistatus([Saxy.XML.element()]) :: iodata()
   def multistatus(response_elements) do
-    root = element("D:multistatus", [{"xmlns:D", @dav_ns}], response_elements)
-    Saxy.encode_to_iodata!(root, version: "1.0")
+    "D:multistatus"
+    |> element([{"xmlns:D", @dav_ns}], response_elements)
+    |> encode()
   end
 
   @doc """
@@ -185,12 +186,11 @@ defmodule Davy.XML do
   """
   @spec lock_response(Davy.LockStore.lock_info()) :: iodata()
   def lock_response(lock_info) do
-    root =
-      element("D:prop", [{"xmlns:D", @dav_ns}], [
-        element("D:lockdiscovery", [], [activelock_element(lock_info)])
-      ])
-
-    Saxy.encode_to_iodata!(root, version: "1.0")
+    "D:prop"
+    |> element([{"xmlns:D", @dav_ns}], [
+      element("D:lockdiscovery", [], [activelock_element(lock_info)])
+    ])
+    |> encode()
   end
 
   @doc """
@@ -198,15 +198,29 @@ defmodule Davy.XML do
   """
   @spec error_body(String.t()) :: iodata()
   def error_body(message) do
-    root =
-      element("D:error", [{"xmlns:D", @dav_ns}], [
-        element("D:message", [], [message])
-      ])
-
-    Saxy.encode_to_iodata!(root, version: "1.0")
+    "D:error"
+    |> element([{"xmlns:D", @dav_ns}], [element("D:message", [], [message])])
+    |> encode()
   end
 
   # --- Private helpers ---
+
+  # Saxy writes bare binaries in element content verbatim; only
+  # `{:characters, text}` is escaped. Resource names, hrefs and dead property
+  # values reach us as bare binaries, so wrap every one before encoding or a
+  # name holding `&` or `<` makes the whole response malformed XML.
+  defp encode(root) do
+    root
+    |> escape_text()
+    |> Saxy.encode_to_iodata!(version: "1.0")
+  end
+
+  defp escape_text(text) when is_binary(text), do: {:characters, text}
+
+  defp escape_text({name, attrs, children}) when is_list(children),
+    do: {name, attrs, Enum.map(children, &escape_text/1)}
+
+  defp escape_text(other), do: other
 
   defp lockentry_element(scope) do
     element("D:lockentry", [], [

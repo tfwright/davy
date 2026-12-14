@@ -87,6 +87,21 @@ defmodule Davy.XMLTest do
     end
   end
 
+  describe "multistatus/1 escaping" do
+    test "escapes markup characters in text content" do
+      response =
+        XML.response_element("/a&b", [
+          {200, [{"D:displayname", XML.dav_property("displayname", "a & <b>")}]}
+        ])
+
+      xml = response |> List.wrap() |> XML.multistatus() |> IO.iodata_to_binary()
+
+      assert {:ok, _} = Saxy.SimpleForm.parse_string(xml)
+      assert xml =~ "<D:href>/a&amp;b</D:href>"
+      assert xml =~ "<D:displayname>a &amp; &lt;b&gt;</D:displayname>"
+    end
+  end
+
   describe "response_element/2" do
     test "groups properties by status code" do
       import Saxy.XML

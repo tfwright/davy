@@ -522,6 +522,41 @@ defmodule Davy.PlugTest do
       assert length(String.split(body, "<D:response>")) - 1 == 3
     end
 
+    test "escapes names and percent-encodes hrefs", %{opts: opts} do
+      names = [
+        "zakè & coppice halifax",
+        "A <b> \"quoted\" 'name'",
+        "Album #1?",
+        "100% live",
+        "plain"
+      ]
+
+      conn(:mkcol, "/dir") |> call(opts)
+
+      for name <- names do
+        conn(:put, "/dir/" <> URI.encode(name, &URI.char_unreserved?/1), "x") |> call(opts)
+      end
+
+      resp =
+        conn(:propfind, "/dir")
+        |> put_req_header("depth", "1")
+        |> call(opts)
+
+      assert resp.status == 207
+      assert {:ok, {"D:multistatus", _, responses}} = Saxy.SimpleForm.parse_string(resp.resp_body)
+
+      hrefs =
+        for {"D:response", _, children} <- responses,
+            {"D:href", _, [href]} <- children,
+            href != "/dir",
+            do: href
+
+      for href <- hrefs, do: refute(href =~ ~r/[#?&<>"' ]/u)
+
+      assert hrefs |> Enum.map(&(&1 |> Path.basename() |> URI.decode())) |> Enum.sort() ==
+               Enum.sort(names)
+    end
+
     test "handles propname request", %{opts: opts} do
       conn(:put, "/test.txt", "data") |> call(opts)
 
